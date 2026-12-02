@@ -70,8 +70,8 @@ textarea{width:100%;min-height:96px;border:0;border-radius:10px;background:var(-
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)},cv=$('cv'),ctx=cv.getContext('2d'),R=Math.PI/180;
-var S={lat:12.92,lon:100.87,mpp:40,pos:null,sog:0,cog:null,rot:0,track:[],wps:[],act:0,follow:true,add:false,mm:false,meas:[],sim:false,map:true,sea:true,grid:false,showTr:true,orient:'N',theme:'day',sel:-1};
-var KEYS=['wps','track','act','map','sea','grid','showTr','orient','theme'],W=0,H=0,dpr=window.devicePixelRatio||1,lastP=null,C={};
+var S={lat:12.92,lon:100.87,mpp:40,pos:null,sog:0,cog:null,rot:0,track:[],wps:[],act:0,follow:true,add:false,mm:false,meas:[],sim:false,map:true,sea:true,grid:false,showTr:true,guide:false,snapped:false,orient:'N',theme:'day',sel:-1};
+var KEYS=['wps','track','act','map','sea','grid','showTr','guide','orient','theme'],W=0,H=0,dpr=window.devicePixelRatio||1,lastP=null,C={};
 try{var sv=JSON.parse(localStorage.getItem('seanav2')||'null');if(sv){KEYS.forEach(function(k){if(sv[k]!==undefined)S[k]=sv[k]});if(sv.c){S.lat=sv.c[0];S.lon=sv.c[1]}}}catch(e){}
 function save(){try{var o={c:[S.lat,S.lon]};KEYS.forEach(function(k){o[k]=S[k]});o.track=S.track.slice(-2000);localStorage.setItem('seanav2',JSON.stringify(o))}catch(e){}}
 function dist(a,b,c,d){var dl=(d-b)*R,p=a*R,q=c*R,x=Math.pow(Math.sin((q-p)/2),2)+Math.cos(p)*Math.cos(q)*Math.pow(Math.sin(dl/2),2);return 2*3440.065*Math.asin(Math.sqrt(x))}
@@ -113,11 +113,11 @@ function draw(){
   for(lo=Math.ceil(b[2]/st)*st;lo<=b[3];lo+=st){halo(lo.toFixed(3)+'°E',scr(S.lat,lo)[0]+3,H/2+14)}}
  if(S.showTr&&S.track.length>1){ctx.strokeStyle=C.tr;ctx.lineWidth=2;ctx.beginPath();S.track.forEach(function(p,i){var s=scr(p[0],p[1]);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.stroke()}
  if(S.wps.length){
-  ctx.strokeStyle=C.wp;ctx.lineWidth=2.5;ctx.setLineDash([9,6]);ctx.beginPath();
-  var pts=[];if(S.pos&&S.act<S.wps.length)pts.push(S.pos);
-  S.wps.slice(S.act).forEach(function(w){pts.push([w.lat,w.lon])});
-  pts.forEach(function(p,i){var s=scr(p[0],p[1]);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});
-  ctx.stroke();ctx.setLineDash([]);
+  for(var ri=0;ri<S.wps.length-1;ri++){var ra=scr(S.wps[ri].lat,S.wps[ri].lon),rb=scr(S.wps[ri+1].lat,S.wps[ri+1].lon),cur=(ri===S.act-1);
+   ctx.globalAlpha=(ri<S.act-1)?.35:1;ctx.strokeStyle=C.wp;ctx.fillStyle=C.wp;ctx.lineWidth=cur?5:3;ctx.beginPath();ctx.moveTo(ra[0],ra[1]);ctx.lineTo(rb[0],rb[1]);ctx.stroke();
+   if(Math.hypot(rb[0]-ra[0],rb[1]-ra[1])>60){ctx.save();ctx.translate((ra[0]+rb[0])/2,(ra[1]+rb[1])/2);ctx.rotate(Math.atan2(rb[1]-ra[1],rb[0]-ra[0]));ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-6,-6);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.restore()}}
+  ctx.globalAlpha=1;
+  if(S.pos&&S.act<S.wps.length&&(S.guide||S.act===0)){var q1=scr(S.pos[0],S.pos[1]),q2=scr(S.wps[S.act].lat,S.wps[S.act].lon);ctx.strokeStyle=C.ac;ctx.lineWidth=1.5;ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(q1[0],q1[1]);ctx.lineTo(q2[0],q2[1]);ctx.stroke();ctx.setLineDash([])}
   S.wps.forEach(function(w,i){var s=scr(w.lat,w.lon),on=i===S.act;
    if(i===S.sel){ctx.strokeStyle=C.ac;ctx.lineWidth=3;ctx.beginPath();ctx.arc(s[0],s[1],15,0,7);ctx.stroke()}
    ctx.fillStyle=on?C.wp:C.bg;ctx.strokeStyle=C.wp;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(s[0],s[1],on?8:6,0,7);ctx.fill();ctx.stroke();
@@ -133,21 +133,29 @@ function draw(){
  var ST=[0.01,0.05,0.1,0.5,1,5,10,50,100],lb=ST[0];ST.forEach(function(v){if(v*1852/S.mpp<=W*0.3)lb=v});var len=lb*1852/S.mpp;
  ctx.strokeStyle=C.tx;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(80,H-18);ctx.lineTo(80+len,H-18);ctx.stroke();halo(lb+' nm',80,H-24,true);
  $('ar').style.transform='rotate('+(-S.rot/R)+'deg)';$('ot').textContent=S.orient}
+function legGeom(A,B,P){var k=60*Math.cos(A.lat*R),bx=(B.lon-A.lon)*k,by=(B.lat-A.lat)*60,px=(P[1]-A.lon)*k,py=(P[0]-A.lat)*60,l2=bx*bx+by*by;
+ if(l2<1e-12)return {t:0,xte:0,len:0};var l=Math.sqrt(l2);return {t:(px*bx+py*by)/l2,xte:(bx*py-by*px)/l,len:l}}
+function snap(q){var P=S.pos,n=S.wps.length;if(!P||n<2)return;var best=-1,bd=1e9,bt=0;
+ for(var i=0;i<n-1;i++){var g=legGeom(S.wps[i],S.wps[i+1],P),d=g.t<0?dist(P[0],P[1],S.wps[i].lat,S.wps[i].lon):g.t>1?dist(P[0],P[1],S.wps[i+1].lat,S.wps[i+1].lon):Math.abs(g.xte);if(d<bd){bd=d;best=i;bt=g.t}}
+ S.act=(bd<=0.5&&!(best===0&&bt<0))?best+1:0;save();if(!q){hud();draw();msg(S.act===0?'ห่างเส้นทางเกิน 0.5 nm → นำทางไปจุดเริ่ม '+S.wps[0].n:'เข้าเส้นทางแล้ว: กำลังไปยัง '+S.wps[S.act].n)}}
 function hud(){
  $('sog').textContent=S.pos?S.sog.toFixed(1):'--';$('cog').textContent=S.cog==null?'--':p3(S.cog);
- var w=S.wps[S.act];
- if(w&&S.pos){var d=dist(S.pos[0],S.pos[1],w.lat,w.lon);$('brg').textContent=p3(brg(S.pos[0],S.pos[1],w.lat,w.lon));$('dst').textContent=d.toFixed(2);
-  $('next').textContent='ไปยัง '+w.n+' ('+(S.act+1)+'/'+S.wps.length+')'+(S.sog>0.3?' · ETA '+Math.round(d/S.sog*60)+' นาที':'');
-  if(d<0.05){if(S.act<S.wps.length-1){S.act++;msg('ถึง '+w.n+' แล้ว → '+S.wps[S.act].n)}else{msg('ถึงจุดหมายสุดท้ายแล้ว');S.act=S.wps.length}
+ var w=S.wps[S.act],n=S.wps.length;
+ if(w&&S.pos){var d=dist(S.pos[0],S.pos[1],w.lat,w.lon),xt='',g=null;
+  if(S.act>=1){g=legGeom(S.wps[S.act-1],w,S.pos);var ax=Math.abs(g.xte);xt=' · XTE '+ax.toFixed(2)+' nm'+(ax<0.005?'':(g.xte>0?' (อยู่ซ้ายเส้น)':' (อยู่ขวาเส้น)'))}
+  var rem=d;for(var i=S.act;i<n-1;i++)rem+=dist(S.wps[i].lat,S.wps[i].lon,S.wps[i+1].lat,S.wps[i+1].lon);
+  $('brg').textContent=p3(brg(S.pos[0],S.pos[1],w.lat,w.lon));$('dst').textContent=d.toFixed(2);
+  $('next').textContent=(S.act===0&&n>1?'ไปจุดเริ่ม ':'ไปยัง ')+w.n+' ('+(S.act+1)+'/'+n+')'+xt+' · เหลือ '+rem.toFixed(1)+' nm'+(S.sog>0.3?' · ETA '+Math.round(rem/S.sog*60)+' นาที':'');
+  if(d<0.05||(g&&g.t>=1&&d<0.5)){if(S.act<n-1){S.act++;msg('ผ่าน '+w.n+' → '+S.wps[S.act].n)}else{msg('ถึงจุดหมายสุดท้ายแล้ว');S.act=n}
    try{navigator.vibrate&&navigator.vibrate([300,100,300])}catch(e){}save()}
  }else{$('brg').textContent='--';$('dst').textContent='--';
-  $('next').textContent=S.wps.length?(S.act>=S.wps.length?'ครบทุกจุดแล้ว':(S.pos?'':'รอสัญญาณ GPS…')):'ยังไม่มีจุดหมาย — กด “ปักจุด” แล้วแตะบนแผนที่'}}
+  $('next').textContent=n?(S.act>=n?'ครบทุกจุดแล้ว':(S.pos?'':'เส้นทางพร้อมแล้ว รอสัญญาณ GPS…')):'ยังไม่มีเส้นทาง — กด “ปักจุด” แล้วแตะแผนที่ตามลำดับ WP1, WP2…'}}
 function update(lat,lon,sp,hd){
  var cog=hd;
  if((cog==null||isNaN(cog))&&lastP&&dist(lastP[0],lastP[1],lat,lon)>0.003)cog=brg(lastP[0],lastP[1],lat,lon);
  if(cog!=null&&!isNaN(cog))S.cog=cog;
  if(!lastP||dist(lastP[0],lastP[1],lat,lon)>0.003)lastP=[lat,lon];
- S.pos=[lat,lon];S.sog=sp||0;
+ S.pos=[lat,lon];S.sog=sp||0;if(!S.snapped&&S.wps.length>1){S.snapped=true;snap(true)}
  if(S.orient==='C'&&S.sog>0.5&&S.cog!=null)S.rot=S.cog*R;
  var t=S.track[S.track.length-1];if(!t||dist(t[0],t[1],lat,lon)>0.005){S.track.push([lat,lon]);if(S.track.length>5000)S.track.shift()}
  if(S.follow){S.lat=lat;S.lon=lon}
@@ -244,6 +252,9 @@ function openMenu(){var b=$('shb');b.innerHTML='';
  if(!S.wps.length)b.appendChild(el('div','ยังไม่มีจุด กด “ปักจุด” ที่แถบล่าง'));
  S.wps.forEach(function(w,i){var r=el('div','','r2');r.appendChild(el('span',(i===S.act?'▶ ':'')+w.n+(S.pos?' · '+dist(S.pos[0],S.pos[1],w.lat,w.lon).toFixed(2)+' nm':'')));
   btn(r,'ไป',function(){S.act=i;save();hud();draw();openMenu()});btn(r,'ลบ',function(){delWp(i)});b.appendChild(r)});
+ b.appendChild(el('h4','เส้นทาง (เส้นตรึงตามลำดับ WP1 → WP2 → …)'));var rc=el('div','','chips');
+ btn(rc,'เริ่มตามเส้นทางจากตำแหน่งเรือ',function(){if(!S.pos){msg('ยังไม่มีตำแหน่งเรือ');return}$('sheet').style.display='none';snap()});
+ tog(rc,'เส้นชี้ไปจุดหมาย','guide');b.appendChild(rc);
  b.appendChild(el('h4','ชั้นแผนที่'));var c=el('div','','chips');tog(c,'แผนที่','map');tog(c,'สัญลักษณ์ทะเล','sea');tog(c,'ตาราง','grid');b.appendChild(c);
  b.appendChild(el('h4','โหมดสี'));c=el('div','','chips');
  [['day','กลางวัน'],['dusk','พลบค่ำ'],['night','กลางคืน']].forEach(function(t){var k=btn(c,t[1],function(){setTheme(t[0]);Array.prototype.forEach.call(c.children,function(x){x.classList.remove('on')});k.classList.add('on')},S.theme===t[0])});b.appendChild(c);
